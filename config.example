@@ -17,7 +17,7 @@
 # 1: ask on screen (Reboot / Cancel, two minutes) before every restart.
 : "${REBOOT_ASK:=0}"
 
-# Restart is refused (exit 4) while a process with one of these names runs outside the caller's own process chain,
+# Restart is refused (exit 5) while a process with one of these names runs outside the caller's own process chain,
 # because a restart cuts such sessions off mid-turn. REBOOT_OTHERS_OK=1 restarts anyway.
 : "${REBOOT_OTHERS_PROCS:=claude}"
 : "${REBOOT_OTHERS_OK:=0}"

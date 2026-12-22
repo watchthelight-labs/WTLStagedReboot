@@ -33,16 +33,17 @@ When the shutdown command fails, `legion-reboot.sh` deletes `pending.json` again
 ## The order of steps in legion-reboot.sh
 
 1. Check the repo: `git status --porcelain` without the `??` lines. Anything left means staged or modified files, and it stops with exit 2.
-2. Record `pending.json`.
-3. Ask on screen if `REBOOT_ASK=1` (exit 3 without a yes).
-4. Quit apps and clear the relaunch list (below).
-5. `sync`, read the password, `shutdown -r now "legion-reboot <id>: <reason>"`. The message ends up in the system log.
+2. Refuse any third argument but `--force`, refuse while other sessions run (exit 5), read the password and try `sudo -l /sbin/shutdown -r now "<message>"` (the arguments of the real call, so that a rule such as `/sbin/shutdown -r now *` matches). A failure exits 4 with nothing changed.
+3. Record `pending.json`. From here on an exit trap removes it again unless the shutdown went through.
+4. Ask on screen if `REBOOT_ASK=1` (exit 3 without a yes). The reason text goes to `osascript` as an argument.
+5. Quit apps and clear the relaunch list (below).
+6. `sync`, `shutdown -r now "legion-reboot <id>: <reason>"`. The message ends up in the system log.
 
 ## Apps coming back after the restart
 
-macOS reopens the apps that were running at shutdown. For a boot test that means a desktop full of apps fighting for the GPU while the new driver comes up. The script asks System Events for every non-background app and tells each one to quit, except the ones in `REBOOT_KEEP_APPS` (Terminal and Finder by default; the agent's own terminal must stay or the script dies with it).
+macOS reopens the apps that were running at shutdown. For a boot test that means a desktop full of apps fighting for the GPU while the new driver comes up. The script asks System Events for every non-background app and tells each one to quit, except the ones in `REBOOT_KEEP_APPS` (Terminal, iTerm2 and Finder by default) and the app that holds this script's process chain, so the agent's own terminal stays whatever the list says. That app is matched by process id, by the bundle folder it runs from and by name, because a bundle name and a process name can differ (an app folder `iTerm.app` runs as `iTerm2`). The names, ids and folders go to `osascript` as arguments, not into its script.
 
-On macOS 26 the relaunch list lives in `~/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps` (Apple's spelling), and loginwindow rewrites it a few seconds after an app quits. A restart one second after the quits still brought the apps back from the old list. So the script waits 8 seconds, then deletes that file, deletes `TALAppsToRelaunchAtLogin` and sets `TALLogoutSavesState` to false in `com.apple.loginwindow` (current host).
+On macOS 26 the relaunch list lives in `~/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps` (Apple's spelling), and loginwindow rewrites it a few seconds after an app quits. A restart one second after the quits still brought the apps back from the old list. So the script waits 8 seconds, then deletes that file, deletes `TALAppsToRelaunchAtLogin` and sets `TALLogoutSavesState` to false in `com.apple.loginwindow` (current host). The old value is saved in `tal-prev` in the state folder (an earlier run's `tal-prev` that is still there is kept, because the live value may be the `false` that run set); `reboot-detect.sh` puts it back after the restart, and the exit trap does so when the restart did not happen.
 
 ## The password
 

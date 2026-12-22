@@ -47,7 +47,7 @@ Then add the hook to `~/.claude/settings.json` (or a project's `.claude/settings
 
 Run `reboot-detect` once by hand: the first run records the boot time and says so.
 
-For the autostart, `./install.sh --autostart` installs `claude-autostart.command` and a LaunchAgent that runs it at login; set `AUTOSTART_DIR` in the config to the folder the agent works in. Its default arguments include `--dangerously-skip-permissions`, because that is what lets an unattended session do anything. Set `AUTOSTART_CLAUDE_ARGS="--verbose"` if you want the prompts.
+For the autostart, `./install.sh --autostart` installs `claude-autostart.command` and a LaunchAgent that runs it at login; set `AUTOSTART_DIR` in the config to the folder the agent works in. Its default argument is `--verbose`, so Claude Code's permission prompts stay on and an unattended session stops at the first tool call it may not run. To let it work unattended, set `AUTOSTART_CLAUDE_ARGS="--dangerously-skip-permissions --verbose"` in the config, and only on a machine where you accept that the agent can run anything.
 
 ## Usage
 
@@ -75,17 +75,17 @@ A guard is a boot-time daemon that watches a risky boot and rolls it back on its
 
 ## Safety
 
-- **Uncommitted changes stop it.** With modified or staged files in the repo it exits with `REFUSED` and restarts nothing. Untracked files do not count. `--force` skips the check.
+- **Uncommitted changes stop it.** With modified or staged files in the repo it exits with `REFUSED` and restarts nothing. Untracked files do not count. `--force` skips the check; it is the only value the third argument takes, anything else is refused.
 - **Other sessions stop it.** If another `claude` process runs outside the caller's own process chain, it exits 5 with `REFUSED` and lists them, because the restart would end those sessions mid-turn. `REBOOT_OTHERS_PROCS` changes the process names, `REBOOT_OTHERS_OK=1` restarts anyway.
-- **The password.** It is read from stdin once (silently if stdin is a terminal), piped to `sudo -S` and unset. It never appears in an argument, a file, `pending.json` or the output. `sudo -p ''` keeps the prompt out of the log. If the shutdown fails (wrong password, no rule), it removes the pending attempt and exits 4, so the next session is not told about a restart that never happened.
+- **The password.** It is read from stdin once (silently if stdin is a terminal), piped to `sudo -S` and unset. It never appears in an argument, a file, `pending.json` or the output. `sudo -p ''` keeps the prompt out of the log. It tries `sudo` first, before it records anything or quits an app: a wrong password or a missing rule exits 4 with nothing changed. If the shutdown still fails, or the script is stopped before it, it removes the pending attempt, so the next session is not told about a restart that never happened.
 - **A sudoers rule is cleaner** than handing the agent your password. Add this rule with `sudo visudo -f /etc/sudoers.d/shutdown` (replace `you` with your user name) and call `legion-reboot` with no password at all:
 
   ```
   you ALL=(root) NOPASSWD: /sbin/shutdown -r now *
   ```
 
-- **Quitting apps.** By default every GUI app except Terminal, iTerm2 and Finder is asked to quit (unsaved work gets the usual prompt and that app stays open), and the login relaunch list is cleared. `REBOOT_QUIT_APPS=0` turns that off; `REBOOT_KEEP_APPS` lists what stays.
-- `reboot-detect.sh` is read-only on the system; it writes only its state folder.
+- **Quitting apps.** By default every GUI app except Terminal, iTerm2, Finder and the app this script runs inside is asked to quit (unsaved work gets the usual prompt and that app stays open), and the login relaunch list is cleared. `REBOOT_QUIT_APPS=0` turns that off; `REBOOT_KEEP_APPS` lists what stays.
+- `reboot-detect.sh` writes its state folder and puts loginwindow's `TALLogoutSavesState` back to the value `legion-reboot` saved before it switched it off.
 
 ## How it works
 
