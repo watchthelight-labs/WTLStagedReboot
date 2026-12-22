@@ -3,7 +3,7 @@
 # Claude Code SessionStart hook. Compares the kernel boot time with the one the last session saw; on a change it
 # prints a banner that lands in the new session's context, with the pending attempt from legion-reboot.sh if there
 # is one, and the state of any boot guard that left a pending.json. Prints nothing when the machine has not rebooted.
-# Read-only on the system: it only writes its own state folder.
+# Writes its own state folder, and puts loginwindow's TALLogoutSavesState back to the value legion-reboot.sh saved.
 CONF=${LEGION_REBOOT_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/legion-reboot/config}
 [ -f "$CONF" ] && . "$CONF"
 S=${REBOOT_STATE:-$HOME/.cache/legion-reboot}; mkdir -p "$S"
@@ -13,10 +13,19 @@ LAST=$(cat "$S/boottime.txt" 2>/dev/null || echo "")
 echo "$NOW" > "$S/boottime.txt"
 [ -z "$LAST" ] && { echo "[reboot-detect] first run: boot time recorded ($(date -r "$NOW" '+%Y-%m-%d %H:%M:%S')), uptime $(( ($(date +%s) - NOW) / 60 )) min"; exit 0; }
 [ "$NOW" = "$LAST" ] && exit 0
+# legion-reboot.sh turned "save app state at restart" off for its restart and saved the old value; put it back
+if [ -f "$S/tal-prev" ]; then
+  case $(cat "$S/tal-prev") in
+    unset) defaults -currentHost delete com.apple.loginwindow TALLogoutSavesState >/dev/null 2>&1 ;;
+    1) defaults -currentHost write com.apple.loginwindow TALLogoutSavesState -bool true ;;
+    0) defaults -currentHost write com.apple.loginwindow TALLogoutSavesState -bool false ;;
+  esac
+  rm -f "$S/tal-prev"
+fi
 UP=$(( ($(date +%s) - NOW) / 60 ))" min"
 echo "[reboot-detect] REBOOT DETECTED: this macOS booted $(date -r "$NOW" '+%Y-%m-%d %H:%M:%S %Z') (uptime $UP); the previous session saw a boot at $(date -r "$LAST" '+%H:%M:%S')."
 if [ -f "$S/pending.json" ]; then
-  /usr/bin/python3 - "$S/pending.json" "$LAST" "$NOW" <<'PY'
+  ${REBOOT_PYTHON:-/usr/bin/python3} - "$S/pending.json" "$LAST" "$NOW" <<'PY'
 import sys, json
 p = json.load(open(sys.argv[1])); last, now = int(sys.argv[2]), int(sys.argv[3])
 match = p.get("boottime_before") == last
@@ -33,7 +42,7 @@ fi
 for g in $GUARDS; do
   name=${g%%=*}; dir=${g#*=}
   [ -f "$dir/pending.json" ] || continue
-  /usr/bin/python3 - "$name" "$dir/pending.json" <<'PY'
+  ${REBOOT_PYTHON:-/usr/bin/python3} - "$name" "$dir/pending.json" <<'PY'
 import sys, json
 name, path = sys.argv[1:3]
 p = json.load(open(path))
