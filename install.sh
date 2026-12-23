@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 BIN=$HOME/.local/bin; CONFDIR=${XDG_CONFIG_HOME:-$HOME/.config}/legion-reboot
-mkdir -p "$BIN" "$CONFDIR"
+mkdir -p "$BIN" "$CONFDIR" "$HOME/Library/LaunchAgents"
 chmod 755 legion-reboot.sh reboot-detect.sh examples/claude-autostart.command
 ln -sf "$PWD/legion-reboot.sh" "$BIN/legion-reboot"
 ln -sf "$PWD/reboot-detect.sh" "$BIN/reboot-detect"
