@@ -226,6 +226,16 @@ check "legion-reboot records the boot id" has "$S/bootsession.txt" "^$ID1\$"
 check "legion-reboot writes the boot id into the attempt" has "$S/pending.json" "\"session_before\": \"$ID1\""
 unset STUB_SESSION
 
+echo "== reboot-detect.sh counts kernel panics (macOS 26 names them Kernel-*.panic)"
+new_env; echo 500 > "$S/boottime.txt"; R=$HOME/Library/Logs/DiagnosticReports; mkdir -p "$R"
+: > "$R/Kernel-2026-12-20-101010.panic"; : > "$R/app-2026-12-20.ips"; : > "$R/panic-full-2026-12-20-101011.ips"; det
+check "panics: three reports counted" has "$T/out.txt" "crash reports since boot: 3 "
+check "panics: both names of a kernel panic are named" has "$T/out.txt" "kernel panics: .*Kernel-2026-12-20-101010.panic"
+check "panics: the older name too" has "$T/out.txt" "kernel panics: .*panic-full-2026-12-20-101011.ips"
+check "panics: an app crash is not one" nothas "$T/out.txt" "kernel panics: .*app-2026"
+new_env; echo 500 > "$S/boottime.txt"; det
+check "panics: none" has "$T/out.txt" "crash reports since boot: 0 (kernel panics: none)"
+
 echo "== install.sh --autostart on a Mac with no LaunchAgents folder"
 new_env
 ( cd "$HERE" && bash ./install.sh --autostart ) > "$T/out.txt" 2>&1; RC=$?

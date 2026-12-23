@@ -9,6 +9,7 @@
 - `--force` is the only value the third argument takes; any other one is refused.
 - The reason and attempt id go to `osascript` as arguments, not into the AppleScript text, so quotes in them no longer break the dialog or run code.
 - `reboot-detect.sh` tells one boot from another by `kern.bootsessionuuid`, which is made once per boot, and `legion-reboot.sh` records that id with the attempt. `kern.boottime` moves when the clock is corrected, and every such move was reported as a restart: a false banner, and the pending attempt was put away before its restart. Without an id on both sides the boot times have to agree within 10 seconds.
+- `reboot-detect.sh` counts `Kernel-*.panic` files too and names the kernel panics. macOS 26 writes a kernel panic under that name, so the banner said 0 after one.
 - `TALLogoutSavesState` is saved before it is switched off; `reboot-detect.sh` puts it back after the restart, and the trap does so if the restart did not happen. Not run on hardware.
 - `install.sh` creates `~/Library/LaunchAgents` when it is missing, so `--autostart` can write its plist there.
 - Documentation: the autostart default is `--verbose`, not `--dangerously-skip-permissions`; the other-sessions refusal is exit 5.

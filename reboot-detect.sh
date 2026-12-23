@@ -61,4 +61,7 @@ recovery = f"; recovery {p['recovery']}" if p.get("recovery") else ""
 print(f"[reboot-detect] {name}: attempt {p.get('attempt')}{label}{stage} result {p.get('result') or 'none yet (the guard may still be waiting for a confirmation, or rolls back after its window)'}; reason: {p.get('reason', '')}{recovery}; auto_reboots {p.get('auto_reboots', 0)}")
 PY
 done
-echo "[reboot-detect] crash reports since boot: $(find /Library/Logs/DiagnosticReports ~/Library/Logs/DiagnosticReports -name '*.ips' -newermt "@$NOW" 2>/dev/null | wc -l | tr -d ' ') (panic*.ips = kernel panic)"
+# a kernel panic is panic*.ips up to macOS 15 and Kernel-*.panic on macOS 26
+CR=$(find /Library/Logs/DiagnosticReports ~/Library/Logs/DiagnosticReports \( -name '*.ips' -o -name '*.panic' \) -newermt "@$NOW" 2>/dev/null)
+PN=$(printf '%s\n' "$CR" | sed 's|.*/||' | grep -E '^(panic.*\.ips|Kernel-.*\.panic)$' | tr '\n' ' ' | sed 's/ $//')
+echo "[reboot-detect] crash reports since boot: $(printf '%s' "$CR" | grep -c .) (kernel panics: ${PN:-none})"
