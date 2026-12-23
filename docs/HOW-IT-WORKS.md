@@ -2,13 +2,13 @@
 
 ## Detecting a reboot
 
-`sysctl -n kern.boottime` gives the kernel's boot time as `{ sec = 1792430593, usec = ... }`. The seconds value is the same for the whole life of a boot and changes with every restart, so it identifies a boot without any daemon or login item.
+`sysctl -n kern.bootsessionuuid` gives an id that the kernel makes once per boot, so it identifies a boot without any daemon or login item. `sysctl -n kern.boottime` gives the boot time as `{ sec = 1792430593, usec = ... }`. That value is the wall clock minus the uptime, so it is not fixed: when the clock is corrected during a boot it moves by the same amount, a second when network time arrives, hours on a PC whose clock Windows keeps in local time.
 
-`reboot-detect.sh` keeps the last value it saw in `boottime.txt` in the state folder (`REBOOT_STATE`, default `~/.cache/legion-reboot`). On every session start:
+`reboot-detect.sh` keeps the last values it saw in `bootsession.txt` and `boottime.txt` in the state folder (`REBOOT_STATE`, default `~/.cache/legion-reboot`). On every session start:
 
-1. No `boottime.txt`: first run. It records the value and prints one line.
-2. Same value: same boot, nothing printed. Claude Code starts sessions often (`startup`, `resume`, `clear`), so silence is the normal case.
-3. Different value: `REBOOT DETECTED`, then the details below. The new value is written first, so the banner appears once per boot.
+1. No `boottime.txt`: first run. It records both values and prints one line.
+2. Same id: same boot, nothing printed. When one side has no id (the first run after an update), two boot times within 10 seconds count as one boot. Claude Code starts sessions often (`startup`, `resume`, `clear`), so silence is the normal case.
+3. Anything else: `REBOOT DETECTED`, then the details below. The new values are written first, so the banner appears once per boot.
 
 ## The pending attempt
 
@@ -20,13 +20,14 @@
  "reason": "new framebuffer patch",
  "requested_at": "2026-10-19 13:21:40 EDT",
  "boottime_before": 1792430593,
+ "session_before": "6F1C0E52-4B7A-4D0E-9A35-2C81D7B0E4F6",
  "repo": "/Users/you/src/project",
  "repo_head": "1dc999c",
  "check": "/boot-check boot-42"
 }
 ```
 
-and writes `boottime_before` to `boottime.txt` as well. After the restart, `reboot-detect.sh` compares `boottime_before` with the boot time the previous session saw. Equal: this is the reboot that was asked for. Different: the machine restarted more than once in between (a panic, a guard rollback, a manual restart), and the banner says so. Then `pending.json` is renamed to `last-<boot time>.json`, which keeps a history and makes sure the attempt is reported only once.
+and writes the two values to `boottime.txt` and `bootsession.txt` as well. After the restart, `reboot-detect.sh` compares them with what the previous session saw, by the same rule. Same boot: this is the reboot that was asked for. Another one: the machine restarted more than once in between (a panic, a guard rollback, a manual restart), and the banner says so. Then `pending.json` is renamed to `last-<boot time>.json`, which keeps a history and makes sure the attempt is reported only once.
 
 When the shutdown command fails, `legion-reboot.sh` deletes `pending.json` again, so a later real restart is not mistaken for that attempt. The on-screen confirmation (`REBOOT_ASK=1`) does the same on Cancel or after two minutes without an answer.
 

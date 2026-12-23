@@ -22,7 +22,7 @@ new_env() {
   make_stubs
   export HOME=$T/home PATH="$T/bin:$ORIGPATH" LEGION_REBOOT_CONFIG=$T/none REBOOT_STATE=$S REBOOT_REPO=none REBOOT_PYTHON=$PYBIN
   export REBOOT_SETTLE=0 REBOOT_ASK=0 STUB_CALLS=$CALLS STUB_T=$T REBOOT_GUARDS="x=$T/nonexistent"
-  unset STUB_SUDO_RULE STUB_TERM STUB_SUDO_FAIL STUB_SHUTDOWN_FAIL STUB_DIALOG STUB_TAL STUB_COMM REBOOT_OTHERS_OK
+  unset STUB_SUDO_RULE STUB_TERM STUB_SUDO_FAIL STUB_SHUTDOWN_FAIL STUB_DIALOG STUB_TAL STUB_COMM REBOOT_OTHERS_OK STUB_SESSION
 }
 ORIGPATH=$PATH
 make_stubs() {
@@ -30,7 +30,10 @@ make_stubs() {
   w() { cat > "$b/$1"; chmod 755 "$b/$1"; }
   w sysctl <<'X'
 #!/bin/bash
-echo "{ sec = 1000, usec = 5 } Thu Jan  1 00:16:40 1970"
+case "$*" in
+  *bootsessionuuid*) [ -n "${STUB_SESSION:-}" ] || exit 1; echo "$STUB_SESSION" ;;
+  *) echo "{ sec = 1000, usec = 5 } Thu Jan  1 00:16:40 1970" ;;
+esac
 X
   w ps <<'X'
 #!/bin/bash
@@ -184,16 +187,44 @@ lr b8 "why" --force
 check "--force: accepted" [ "$RC" = 0 ]
 
 echo "== reboot-detect.sh puts the setting back"
-new_env; echo 999 > "$S/boottime.txt"; echo 1 > "$S/tal-prev"
+new_env; echo 900 > "$S/boottime.txt"; echo 1 > "$S/tal-prev"
 run bash "$HERE/reboot-detect.sh"
 check "reboot-detect: setting restored" has "$CALLS" "write com.apple.loginwindow TALLogoutSavesState -bool true"
 check "reboot-detect: tal-prev removed" [ ! -e "$S/tal-prev" ]
-new_env; echo 999 > "$S/boottime.txt"; echo unset > "$S/tal-prev"
+new_env; echo 900 > "$S/boottime.txt"; echo unset > "$S/tal-prev"
 run bash "$HERE/reboot-detect.sh"
 check "reboot-detect: an unset value is deleted again" has "$CALLS" "delete com.apple.loginwindow TALLogoutSavesState"
 new_env; echo 1000 > "$S/boottime.txt"; echo 1 > "$S/tal-prev"
 run bash "$HERE/reboot-detect.sh"
 check "reboot-detect: no reboot, setting left alone" nothas "$CALLS" "write com.apple.loginwindow"
+
+echo "== reboot-detect.sh: a corrected clock is no restart"
+ID1=11111111-2222-4333-8444-555555555555; ID2=99999999-2222-4333-8444-555555555555
+pend() { printf '{"attempt": "%s", "reason": "why", "requested_at": "then", "boottime_before": %s, "session_before": "%s", "repo_head": "abc"}\n' "$1" "$2" "${3:-}" > "$S/pending.json"; }
+det() { run bash "$HERE/reboot-detect.sh"; }
+new_env; echo 1001 > "$S/boottime.txt"; echo 1 > "$S/tal-prev"; pend c1 1001
+det
+check "boot time one second off: no banner" nothas "$T/out.txt" "REBOOT DETECTED"
+check "boot time one second off: the pending attempt stays" [ -f "$S/pending.json" ]
+check "boot time one second off: the saved setting stays" [ -f "$S/tal-prev" ]
+new_env; echo 989 > "$S/boottime.txt"; det
+check "boot time 11 seconds off, no id: a restart" has "$T/out.txt" "REBOOT DETECTED"
+new_env; export STUB_SESSION=$ID1; echo 8200 > "$S/boottime.txt"; echo $ID1 > "$S/bootsession.txt"; det
+check "clock two hours off, same boot id: no banner" nothas "$T/out.txt" "REBOOT DETECTED"
+new_env; export STUB_SESSION=$ID1; echo 1000 > "$S/boottime.txt"; echo $ID2 > "$S/bootsession.txt"; det
+check "same boot time, another boot id: a restart" has "$T/out.txt" "REBOOT DETECTED"
+check "the boot id is kept for the next session" has "$S/bootsession.txt" "^$ID1\$"
+check "the boot id is not printed" nothas "$T/out.txt" "$ID1"
+new_env; echo 990 > "$S/boottime.txt"; echo 500 > "$S/boottime.txt"; pend c2 501; det
+check "the attempt was recorded one second off: this is that reboot" has "$T/out.txt" "this is that reboot"
+new_env; echo 500 > "$S/boottime.txt"; pend c3 300; det
+check "the attempt was recorded in an earlier boot: warned" has "$T/out.txt" "more than one restart happened"
+new_env; export STUB_SESSION=$ID1; echo 9000 > "$S/boottime.txt"; echo $ID2 > "$S/bootsession.txt"; pend c4 500 $ID2; det
+check "the attempt has the id of the boot before: this is that reboot" has "$T/out.txt" "this is that reboot"
+new_env; export STUB_SESSION=$ID1; lr c5 "why"
+check "legion-reboot records the boot id" has "$S/bootsession.txt" "^$ID1\$"
+check "legion-reboot writes the boot id into the attempt" has "$S/pending.json" "\"session_before\": \"$ID1\""
+unset STUB_SESSION
 
 echo "== install.sh --autostart on a Mac with no LaunchAgents folder"
 new_env

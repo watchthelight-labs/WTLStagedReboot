@@ -9,10 +9,18 @@ CONF=${LEGION_REBOOT_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/legion-reboot/con
 S=${REBOOT_STATE:-$HOME/.cache/legion-reboot}; mkdir -p "$S"
 GUARDS=${REBOOT_GUARDS:-gpu-guard=${GPU_GUARD_STATE:-$HOME/.cache/gpu-guard} wifi-guard=${WIFI_GUARD_STATE:-$HOME/.cache/wifi-guard}}
 NOW=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+),.*/\1/')
-LAST=$(cat "$S/boottime.txt" 2>/dev/null || echo "")
-echo "$NOW" > "$S/boottime.txt"
+# The boot time is the wall clock minus the uptime, so it moves whenever the clock is corrected: by a second when network
+# time arrives, by hours on a PC whose clock Windows keeps in local time. kern.bootsessionuuid is made once per boot and
+# stays: the id decides when both sides have one, else the times have to agree within 10 seconds.
+ID=$(sysctl -n kern.bootsessionuuid 2>/dev/null)
+LAST=$(cat "$S/boottime.txt" 2>/dev/null || echo ""); LASTID=$(cat "$S/bootsession.txt" 2>/dev/null || echo "")
+echo "$NOW" > "$S/boottime.txt"; echo "$ID" > "$S/bootsession.txt"
+same_boot() {
+  if [ -n "$ID" ] && [ -n "$LASTID" ]; then [ "$ID" = "$LASTID" ]; return; fi
+  [ "$(( NOW > LAST ? NOW - LAST : LAST - NOW ))" -le 10 ]
+}
 [ -z "$LAST" ] && { echo "[reboot-detect] first run: boot time recorded ($(date -r "$NOW" '+%Y-%m-%d %H:%M:%S')), uptime $(( ($(date +%s) - NOW) / 60 )) min"; exit 0; }
-[ "$NOW" = "$LAST" ] && exit 0
+same_boot && exit 0
 # legion-reboot.sh turned "save app state at restart" off for its restart and saved the old value; put it back
 if [ -f "$S/tal-prev" ]; then
   case $(cat "$S/tal-prev") in
@@ -25,10 +33,11 @@ fi
 UP=$(( ($(date +%s) - NOW) / 60 ))" min"
 echo "[reboot-detect] REBOOT DETECTED: this macOS booted $(date -r "$NOW" '+%Y-%m-%d %H:%M:%S %Z') (uptime $UP); the previous session saw a boot at $(date -r "$LAST" '+%H:%M:%S')."
 if [ -f "$S/pending.json" ]; then
-  ${REBOOT_PYTHON:-/usr/bin/python3} - "$S/pending.json" "$LAST" "$NOW" <<'PY'
+  ${REBOOT_PYTHON:-/usr/bin/python3} - "$S/pending.json" "$LAST" "$LASTID" <<'PY'
 import sys, json
-p = json.load(open(sys.argv[1])); last, now = int(sys.argv[2]), int(sys.argv[3])
-match = p.get("boottime_before") == last
+p = json.load(open(sys.argv[1])); last, last_id = int(sys.argv[2]), sys.argv[3]
+before, before_id = p.get("boottime_before"), p.get("session_before")
+match = before_id == last_id if before_id and last_id else before is not None and abs(int(before) - last) <= 10
 check = p.get("check") or f"the check for {p['attempt']}"
 print(f"[reboot-detect] pending attempt {p['attempt']} requested {p['requested_at']} from repo {p.get('repo_head') or '?'}: {p.get('reason','')}")
 print(f"[reboot-detect] {'this is that reboot' if match else 'WARNING: the recorded boot time does not match, more than one restart happened'}; run {check} now.")

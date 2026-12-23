@@ -75,11 +75,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 BOOT=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+),.*/\1/')
-"$PY" - "$ID" "$REASON" "$BOOT" "$S/pending.json" "$REPO" "$CHECK" <<'PY'
+SESSION=$(sysctl -n kern.bootsessionuuid 2>/dev/null)   # the boot time moves when the clock is corrected, this id does not
+"$PY" - "$ID" "$REASON" "$BOOT" "$S/pending.json" "$REPO" "$CHECK" "$SESSION" <<'PY'
 import sys, json, time, subprocess
-aid, reason, boot, path, repo, check = sys.argv[1:7]
+aid, reason, boot, path, repo, check, session = sys.argv[1:8]
 head = subprocess.run(["git", "-C", repo, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() if repo else ""
-json.dump({"attempt": aid, "reason": reason, "requested_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "boottime_before": int(boot),
+json.dump({"attempt": aid, "reason": reason, "requested_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "boottime_before": int(boot), "session_before": session,
            "repo": repo, "repo_head": head, "check": check.replace("{id}", aid)}, open(path, "w"), indent=1)
 print(f"pending {aid} recorded ({path}), boot before = {time.strftime('%H:%M:%S', time.localtime(int(boot)))}, repo {head or 'none'}")
 PY
@@ -92,7 +93,7 @@ if [ "${REBOOT_ASK:-0}" = 1 ]; then
     -e 'end run' "$ID" "$REASON" 2>/dev/null)
   case "$ANSWER" in *"button returned:Reboot"*"gave up:false"*) ;; *) echo "REBOOT NOT CONFIRMED ($ID): ${ANSWER:-dialog cancelled or closed}"; exit 3 ;; esac
 fi
-echo "$BOOT" > "$S/boottime.txt"
+echo "$BOOT" > "$S/boottime.txt"; echo "$SESSION" > "$S/bootsession.txt"
 # Quit the user's apps first and drop loginwindow's relaunch list, so a restart for a boot attempt does not bring
 # every app back at login. The apps in REBOOT_KEEP_APPS stay, and so do the apps this script runs inside (the
 # terminal that holds the session, found from the process chain), whatever the list says.
